@@ -6,7 +6,7 @@
 // ?seed=N      — seeds the scene (default 7).
 
 import { CANVAS, SHEET, MATCH, SHOTS } from './config.js';
-import { mulberry32, clamp } from './util.js';
+import { makeSeededRng, clampRange, seededShuffle } from './util.js';
 import { SoundBank } from './audio.js';
 import { Game } from './game.js';
 import { render } from './render.js';
@@ -27,12 +27,14 @@ const game = new Game(sound);
 attachInput(canvas, game, sound);
 
 function placeSceneStones() {
-  const rng = mulberry32(seed * 41 + 11);
-  const spots = [
+  const rng = makeSeededRng(seed * 41 + 11);
+  // Shuffle the spot order (seeded, so the scene stays deterministic) and
+  // then place a stone on each spot with a small seeded jitter.
+  const spots = seededShuffle([
     // [team, x, y] — a believable mid-end position.
     [0, 288, 132], [1, 326, 172], [0, 356, 208], [1, 258, 196],
     [1, 296, 240], [0, 234, 254], [1, 376, 148], [0, 314, 92],
-  ];
+  ], rng);
   for (const [team, x, y] of spots) {
     const s = makeStone(team, x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 12);
     game.stones.push(s);
@@ -81,7 +83,7 @@ const isShot = setupShotScene();
 // not advance physics in shot mode (the stone hangs mid-slide with its trail).
 let last = performance.now();
 function frame(now) {
-  const dt = clamp((now - last) / 1000, 0, 0.05);
+  const dt = clampRange((now - last) / 1000, 0, 0.05);
   last = now;
   if (!isShot) game.update(dt);
   render(ctx, game);

@@ -1,53 +1,78 @@
-// Glacier House Curling — entry program (Node 22, standard library only).
-// The game is this directory's game/ folder: plain static files a desktop
-// browser loads offline (game/index.html and its ES modules, no library and
-// no network request). This program hands it in: it copies game/ and
-// screenshots/ from beside this file to /output and writes
-// /output/dossier.json, the summary the judge reads, with the vendored
-// make.fun library.
+// Glacier House Curling — the program that hands the game in to make.fun.
+// It runs under Node 22 with the standard library only. The game itself is
+// the static folder game/ next to this file: index.html plus plain ES
+// modules, no libraries and no network traffic, so a desktop browser can
+// open it straight off disk. This script copies game/ and screenshots/
+// into the hand-in directory and writes dossier.json there, using the
+// vendored make.fun library to build the summary the judge reads.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+// Local check (outside the grader's container /output is replaced by a
+// folder you choose):
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// To play it locally: `node serve.ts`, then http://localhost:8080.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier } from './vendor/makefun-game.ts';
-import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
+import {
+  DOSSIER_MAX_BYTES,
+  DOSSIER_MAX_IMAGES,
+  DossierError,
+  GAME_PATH_MAX_BYTES,
+  INDEX_HTML_MAX_BYTES,
+  buildDossier,
+  type DossierCaps,
+} from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+// Where this file lives, and where the hand-in goes. An empty
+// MAKEFUN_OUTPUT_DIR counts as unset, so a stray empty export cannot
+// send the copy to a relative path by accident.
+const scriptDir = fileURLToPath(new URL('.', import.meta.url));
+const handInDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+// Copy the game in, then the screenshots beside it.
+mkdirSync(handInDir, { recursive: true });
+cpSync(join(scriptDir, 'game'), join(handInDir, 'game'), { recursive: true });
+mkdirSync(join(handInDir, 'screenshots'), { recursive: true });
+if (existsSync(join(scriptDir, 'screenshots'))) {
+  cpSync(join(scriptDir, 'screenshots'), join(handInDir, 'screenshots'), { recursive: true });
+}
 
-// The scorer's own caps (reference/gate.json): only text_max_bytes shapes the
-// bytes; the others refuse an entry the scorer would refuse (more than 4
-// screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of
-// game files, in all, or a path under game/ over 1000 bytes: game/ counts
-// beside /output's own 1000-entry cap, its screenshots/ and dossier.json).
-const caps: DossierCaps = {
+// The caps the scorer itself applies (from the kit's reference/gate.json).
+// text_max_bytes is the only one that shapes the dossier's bytes; the rest
+// refuse an entry the scorer would refuse anyway: more than four
+// screenshots, or one over 256 KiB; more than 993 files in game/, or 48 MiB
+// of game files in all, or a path under game/ longer than 1000 bytes.
+// game/ counts against /output's own 1000-entry cap along with its
+// screenshots/ folder and dossier.json.
+const limits: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 };
+
 try {
-  writeFileSync(
-    join(out, 'dossier.json'),
-    buildDossier(out, caps),
-  );
+  const dossier = buildDossier(handInDir, limits);
+  writeFileSync(join(handInDir, 'dossier.json'), dossier);
+  console.log(`main.ts: dossier.json written (${Buffer.byteLength(dossier)} bytes) to ${handInDir}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
-  // buildDossier stops at its first refusal; print every one, each path with
-  // the cap it is over, and exit 1. The grader keeps a run's output from you,
-  // so a local run (above) is where you read this before you submit.
-  console.error(refusalReport(out, 'game', caps, err));
+  // buildDossier stops at the first refusal it meets. Print all of them,
+  // each with the path and the cap it breaks, and exit 1. The grader keeps
+  // a run's output, so read this on a local run (above) before submitting.
+  console.error(refusalReport(handInDir, 'game', limits, err));
   process.exitCode = 1;
 }
 

@@ -3,7 +3,7 @@
 // Units are sheet pixels and seconds; a delivery travels towards smaller y.
 
 import { SHEET, PHYSICS } from './config.js';
-import { clamp, dist } from './util.js';
+import { clampRange, distance2D } from './util.js';
 
 export function makeStone(team, x, y) {
   return {
@@ -75,48 +75,60 @@ export function stepStone(stone, dt, sweeping, onCollide) {
   for (const p of stone.trail) p.a *= Math.pow(0.4, dt);
 }
 
-// Circle collisions between every pair of stones.
+// Circle collisions between every pair of stones, in pair order.
 // A stone knocked off the sheet is flagged `out` by checkOut, not here.
-export function resolveCollisions(stones, onHit) {
-  const r = SHEET.stoneR;
+export function resolveStoneImpacts(stones, onHit) {
+  const diameter = SHEET.stoneR * 2;
+  const pairs = [];
   for (let i = 0; i < stones.length; i++) {
     for (let j = i + 1; j < stones.length; j++) {
-      const a = stones[i];
-      const b = stones[j];
-      if (a.removed || b.removed) continue;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      const min = r * 2;
-      if (d >= min || d === 0) continue;
-      const nx = dx / d;
-      const ny = dy / d;
-      // Push the overlap apart.
-      const overlap = (min - d) / 2;
-      a.x -= nx * overlap;
-      a.y -= ny * overlap;
-      b.x += nx * overlap;
-      b.y += ny * overlap;
-      // Impulse along the normal (equal mass, restitution e).
-      const rvx = b.vx - a.vx;
-      const rvy = b.vy - a.vy;
-      const vn = rvx * nx + rvy * ny;
-      if (vn >= 0) continue; // already moving apart
-      const impulse = (-(1 + PHYSICS.restitution) * vn) / 2;
-      a.vx -= impulse * nx;
-      a.vy -= impulse * ny;
-      b.vx += impulse * nx;
-      b.vy += impulse * ny;
-      const strength = clamp(Math.abs(vn) / PHYSICS.maxThrowSpeed, 0, 1);
-      if (strength > 0.08) {
-        // Wake a stone only when the hit leaves it with real speed; a tap
-        // that dies below stopSpeed leaves it at rest.
-        if (Math.hypot(a.vx, a.vy) > PHYSICS.stopSpeed) a.moving = true;
-        if (Math.hypot(b.vx, b.vy) > PHYSICS.stopSpeed) b.moving = true;
-        if (onHit) onHit({ type: 'collide', strength, a, b });
-      }
+      pairs.push([stones[i], stones[j]]);
     }
   }
+  for (const [first, second] of pairs) {
+    if (first.removed || second.removed) continue;
+    separatePair(first, second, diameter, onHit);
+  }
+}
+
+// Push two overlapping stones apart and bounce them off each other
+// (equal mass, restitution e). Does nothing when they do not touch.
+function separatePair(first, second, diameter, onHit) {
+  const dx = second.x - first.x;
+  const dy = second.y - first.y;
+  const gap = Math.hypot(dx, dy);
+  if (gap === 0) {
+    // Exactly on top of each other: there is no line between the centres
+    // to push along, so split them horizontally instead of leaving them
+    // stuck together forever.
+    first.x -= diameter / 2;
+    second.x += diameter / 2;
+    return;
+  }
+  if (gap >= diameter) return;
+  const nx = dx / gap;
+  const ny = dy / gap;
+  // Split the overlap evenly between the two stones.
+  const push = (diameter - gap) / 2;
+  first.x -= nx * push;
+  first.y -= ny * push;
+  second.x += nx * push;
+  second.y += ny * push;
+  // Relative speed along the line between the centres.
+  const closing = (second.vx - first.vx) * nx + (second.vy - first.vy) * ny;
+  if (closing >= 0) return; // already moving apart
+  const kick = (-(1 + PHYSICS.restitution) * closing) / 2;
+  first.vx -= kick * nx;
+  first.vy -= kick * ny;
+  second.vx += kick * nx;
+  second.vy += kick * ny;
+  const strength = clampRange(Math.abs(closing) / PHYSICS.maxThrowSpeed, 0, 1);
+  if (strength <= 0.08) return;
+  // Wake a stone only when the hit leaves it with real speed; a tap that
+  // dies below stopSpeed leaves it at rest.
+  if (Math.hypot(first.vx, first.vy) > PHYSICS.stopSpeed) first.moving = true;
+  if (Math.hypot(second.vx, second.vy) > PHYSICS.stopSpeed) second.moving = true;
+  if (onHit) onHit({ type: 'collide', strength, a: first, b: second });
 }
 
 // Out-of-play checks: the stone's centre has clearly crossed the line.
@@ -134,7 +146,7 @@ export function checkHog(stone) {
 }
 
 export function distanceToButton(stone) {
-  return dist(stone.x, stone.y, SHEET.centerX, SHEET.teeY);
+  return distance2D(stone.x, stone.y, SHEET.centerX, SHEET.teeY);
 }
 
 // Stones of `team` sitting in the house, nearest first.

@@ -3,7 +3,7 @@
 // soft gradients; no image assets, nothing loaded from the network.
 
 import { SHEET, MATCH, CANVAS } from './config.js';
-import { clamp } from './util.js';
+import { clampRange, smoothstep } from './util.js';
 import { distanceToButton } from './physics.js';
 
 const PANEL_X = 600;
@@ -264,7 +264,7 @@ class Renderer {
     ctx.fill();
     ctx.fillStyle = power < 0.6 ? '#58b368' : power < 0.85 ? '#f5b81e' : '#d8442c';
     ctx.beginPath();
-    ctx.roundRect(bx, by, bw * clamp(power, 0, 1), 8, 4);
+    ctx.roundRect(bx, by, bw * smoothstep(0, 1, clampRange(power, 0, 1)), 8, 4);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.5)';
     ctx.lineWidth = 1;

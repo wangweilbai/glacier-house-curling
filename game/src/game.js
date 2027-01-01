@@ -5,15 +5,15 @@
 // match is tied after 8 ends, a sudden-death extra end decides it.
 
 import { SHEET, MATCH, PHYSICS } from './config.js';
-import { clamp, dist, mulberry32 } from './util.js';
-import { makeStone, throwStone, stepStone, resolveCollisions, checkOut, checkHog, distanceToButton, stonesInHouse } from './physics.js';
+import { clampRange, makeSeededRng } from './util.js';
+import { makeStone, throwStone, stepStone, resolveStoneImpacts, checkOut, checkHog, distanceToButton, stonesInHouse } from './physics.js';
 import { chooseShot, aiWantsSweep, isFrozenTo } from './ai.js';
 import { MatchStats } from './stats.js';
 
 export class Game {
   constructor(sound) {
     this.sound = sound;
-    this.rng = mulberry32((Math.random() * 1e9) | 0);
+    this.rng = makeSeededRng((Math.random() * 1e9) | 0);
     this.stats = new MatchStats();
     this.resetMatch();
   }
@@ -60,8 +60,8 @@ export class Game {
 
   setAim(angle, power) {
     if (this.phase !== 'aim') return;
-    this.aiming.angle = clamp(angle, -0.22, 0.22);
-    this.aiming.power = clamp(power, 0.05, 1);
+    this.aiming.angle = clampRange(angle, -0.22, 0.22);
+    this.aiming.power = clampRange(power, 0.05, 1);
   }
 
   toggleTurn() {
@@ -142,7 +142,7 @@ export class Game {
     for (const s of all) {
       stepStone(s, dt, s === stone && sweeping, () => {});
     }
-    resolveCollisions(all, (e) => {
+    resolveStoneImpacts(all, (e) => {
       if (e.type === 'collide') this.sound.click(e.strength);
     });
 

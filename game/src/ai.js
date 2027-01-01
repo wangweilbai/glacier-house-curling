@@ -9,7 +9,7 @@
 // 'guard' (park in front of the house).
 
 import { SHEET, PHYSICS, FREEZE_RANGE } from './config.js';
-import { clamp, dist, gauss, speedForDistance } from './util.js';
+import { clampRange, distance2D, gaussianJitter, speedToStopIn } from './util.js';
 import { distanceToButton, stonesInHouse } from './physics.js';
 
 // The AI is not perfect: its aim wobbles and its weight is off. The wobble
@@ -57,9 +57,9 @@ export function chooseShot(state, rng) {
   const takeoutWanted = foeHouse.length > 0 && myHouse.length <= foeHouse.length;
   if (takeoutWanted && rng() < 0.7) {
     const target = foeHouse[0];
-    const d = dist(SHEET.centerX, SHEET.hackY, target.x, target.y);
+    const d = distance2D(SHEET.centerX, SHEET.hackY, target.x, target.y);
     return sightShot(state, rng, target.x, target.y, 'takeout', {
-      speed: speedForDistance(d, PHYSICS.friction) * 1.38 + 65,
+      speed: speedToStopIn(d, PHYSICS.friction) * 1.38 + 65,
       trailing,
     });
   }
@@ -69,9 +69,9 @@ export function chooseShot(state, rng) {
   if (lateEnd && leading && myHouse.length > 0 && myHouse.length >= foeHouse.length) {
     const gx = SHEET.centerX + (rng() - 0.5) * 100;
     const gy = SHEET.teeY + 155 + rng() * 55;
-    const d = dist(SHEET.centerX, SHEET.hackY, gx, gy);
+    const d = distance2D(SHEET.centerX, SHEET.hackY, gx, gy);
     return sightShot(state, rng, gx, gy, 'guard', {
-      speed: Math.max(PHYSICS.drawSpeed, speedForDistance(d, PHYSICS.friction) * 1.02),
+      speed: Math.max(PHYSICS.drawSpeed, speedToStopIn(d, PHYSICS.friction) * 1.02),
       trailing,
     });
   }
@@ -81,18 +81,18 @@ export function chooseShot(state, rng) {
   let tx = SHEET.centerX;
   let ty = SHEET.teeY;
   if (lastStone && trailing) {
-    tx = SHEET.centerX + gauss(rng, 8);
-    ty = SHEET.teeY + gauss(rng, 10);
+    tx = SHEET.centerX + gaussianJitter(rng, 8);
+    ty = SHEET.teeY + gaussianJitter(rng, 10);
   } else if (myHouse.length > 0) {
     tx = SHEET.centerX + (rng() - 0.5) * 55;
     ty = SHEET.teeY + 28 + rng() * 42;
   } else {
-    tx = SHEET.centerX + gauss(rng, 12);
-    ty = SHEET.teeY + gauss(rng, 14);
+    tx = SHEET.centerX + gaussianJitter(rng, 12);
+    ty = SHEET.teeY + gaussianJitter(rng, 14);
   }
-  const d = dist(SHEET.centerX, SHEET.hackY, tx, ty);
+  const d = distance2D(SHEET.centerX, SHEET.hackY, tx, ty);
   return sightShot(state, rng, tx, ty, 'draw', {
-    speed: Math.max(PHYSICS.drawSpeed, speedForDistance(d, PHYSICS.friction) * 1.03),
+    speed: Math.max(PHYSICS.drawSpeed, speedToStopIn(d, PHYSICS.friction) * 1.03),
     trailing,
   });
 }
@@ -107,9 +107,9 @@ function freezeOn(state, rng, enemy, trailing) {
   const gap = SHEET.stoneR * 2 - 3;
   const tx = enemy.x + (dx / len) * gap;
   const ty = enemy.y + (dy / len) * gap;
-  const d = dist(SHEET.centerX, SHEET.hackY, tx, ty);
+  const d = distance2D(SHEET.centerX, SHEET.hackY, tx, ty);
   return sightShot(state, rng, tx, ty, 'freeze', {
-    speed: Math.max(PHYSICS.drawSpeed, speedForDistance(d, PHYSICS.friction) * 1.01),
+    speed: Math.max(PHYSICS.drawSpeed, speedToStopIn(d, PHYSICS.friction) * 1.01),
     trailing,
   });
 }
@@ -123,9 +123,9 @@ function sightShot(state, rng, tx, ty, kind, opts) {
   const turn = rng() < 0.5 ? 1 : -1;
   const baseAngle = Math.atan2(tx - fromX, fromY - ty);
   const curlComp = 0.032 * turn;
-  const err = gauss(rng, errorSpread(kind, opts.trailing));
-  const angle = clamp(baseAngle - curlComp + err, -0.22, 0.22);
-  const speed = clamp(opts.speed * (1 + gauss(rng, 0.022)), 60, PHYSICS.maxThrowSpeed);
+  const err = gaussianJitter(rng, errorSpread(kind, opts.trailing));
+  const angle = clampRange(baseAngle - curlComp + err, -0.22, 0.22);
+  const speed = clampRange(opts.speed * (1 + gaussianJitter(rng, 0.022)), 60, PHYSICS.maxThrowSpeed);
   return { kind, targetX: tx, targetY: ty, angle, speed, turn };
 }
 
@@ -148,7 +148,7 @@ export function aiWantsSweep(stone, targetY, targetX) {
 export function isFrozenTo(stone, stones) {
   for (const other of stones) {
     if (other === stone || other.removed || other.team === stone.team) continue;
-    if (dist(stone.x, stone.y, other.x, other.y) <= FREEZE_RANGE) return true;
+    if (distance2D(stone.x, stone.y, other.x, other.y) <= FREEZE_RANGE) return true;
   }
   return false;
 }

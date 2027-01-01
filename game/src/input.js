@@ -1,102 +1,143 @@
-// Mouse + keyboard input. Mouse: move to aim, press and drag down from the
-// stone to set power, release to throw; hold during a slide to sweep.
-// Keyboard: arrows aim / set power, Space throws or sweeps, Q/E turn, R restart.
+// Pointer + keyboard controls for the human player.
+// Pointer: move to aim, press and drag down from the stone to charge power,
+// let go to deliver; hold while a stone slides to sweep.
+// Keys: arrows aim and charge, Space delivers or sweeps, Q/E pick the
+// turn, R restarts the match, M mutes, Enter starts or advances.
 
 import { SHEET } from './config.js';
-import { clamp } from './util.js';
+import { clampRange } from './util.js';
 
-export function attachInput(canvas, game, sound) {
-  const rect = () => canvas.getBoundingClientRect();
-  const scale = () => canvas.width / rect().width;
+// Sheet pixels of downward drag for a full-power charge.
+const DRAG_SPAN = 240;
+// Smallest charge a drag can leave behind — a tap still delivers.
+const MIN_CHARGE = 0.05;
+// Keyboard nudge sizes: angle radians per press, power per press.
+const ANGLE_STEP = 0.01;
+const POWER_STEP = 0.05;
 
-  function toGame(e) {
-    const r = rect();
-    const s = scale();
-    return { x: (e.clientX - r.left) * s, y: (e.clientY - r.top) * s };
+export class InputController {
+  constructor(canvas, game, sound) {
+    this.canvas = canvas;
+    this.game = game;
+    this.sound = sound;
+    // Live drag while one is in progress, { anchorY, charge }.
+    this.chargeDrag = null;
+    this.attach();
   }
 
-  let dragging = false;
-  let dragStartY = 0;
-  let dragPower = 0;
+  // Pointer position in sheet coordinates, whatever the canvas size is.
+  sheetPoint(event) {
+    const box = this.canvas.getBoundingClientRect();
+    const factor = this.canvas.width / box.width;
+    return {
+      x: (event.clientX - box.left) * factor,
+      y: (event.clientY - box.top) * factor,
+    };
+  }
 
-  canvas.addEventListener('mousemove', (e) => {
-    if (game.phase !== 'aim') return;
-    const p = toGame(e);
-    if (dragging) {
-      dragPower = clamp((p.y - dragStartY) / 260, 0, 1);
-      game.setAim(game.aiming.angle, Math.max(0.05, dragPower));
+  // Angle from the hack to a sheet point: 0 is straight up the sheet,
+  // negative aims left.
+  aimAngle(point) {
+    return Math.atan2(point.x - SHEET.centerX, SHEET.hackY - point.y);
+  }
+
+  attach() {
+    this.canvas.addEventListener('mousemove', (e) => this.onPointerMove(e));
+    this.canvas.addEventListener('mousedown', (e) => this.onPointerDown(e));
+    this.canvas.addEventListener('mouseup', () => this.onPointerUp());
+    // Releasing outside the canvas still ends the drag: the window hears
+    // the release even when the canvas does not. The second call (after
+    // the canvas one, via bubbling) is a no-op — the drag is already gone.
+    window.addEventListener('mouseup', () => this.onPointerUp());
+    this.canvas.addEventListener('mouseleave', () => this.onPointerLeave());
+    window.addEventListener('keydown', (e) => this.onKeyDown(e));
+    window.addEventListener('keyup', (e) => this.onKeyUp(e));
+  }
+
+  onPointerMove(event) {
+    if (this.game.phase !== 'aim') return;
+    const point = this.sheetPoint(event);
+    if (this.chargeDrag) {
+      // Dragging down charges the throw; the angle stays where it was.
+      const pulled = (point.y - this.chargeDrag.anchorY) / DRAG_SPAN;
+      this.chargeDrag.charge = clampRange(pulled, 0, 1);
+      const charge = Math.max(MIN_CHARGE, this.chargeDrag.charge);
+      this.game.setAim(this.game.aiming.angle, charge);
       return;
     }
-    // Aim from the hack towards the pointer.
-    const angle = Math.atan2(p.x - SHEET.centerX, SHEET.hackY - p.y);
-    game.setAim(angle, game.aiming.power);
-  });
+    // Not dragging: the pointer itself picks the aim line.
+    this.game.setAim(this.aimAngle(point), this.game.aiming.power);
+  }
 
-  canvas.addEventListener('mousedown', (e) => {
-    sound.ensure();
-    if (game.phase === 'title') {
-      game.startMatch();
+  onPointerDown(event) {
+    this.sound.ensure();
+    if (this.game.phase === 'title') {
+      this.game.startMatch();
       return;
     }
-    if (game.phase === 'aim') {
-      const p = toGame(e);
-      dragging = true;
-      dragStartY = p.y;
-      dragPower = game.aiming.power;
-      const angle = Math.atan2(p.x - SHEET.centerX, SHEET.hackY - p.y);
-      game.setAim(angle, game.aiming.power);
-    } else if (game.phase === 'sliding') {
-      game.setSweep(true);
+    if (this.game.phase === 'aim') {
+      const point = this.sheetPoint(event);
+      this.chargeDrag = { anchorY: point.y, charge: this.game.aiming.power };
+      this.game.setAim(this.aimAngle(point), this.game.aiming.power);
+    } else if (this.game.phase === 'sliding') {
+      this.game.setSweep(true);
     }
-  });
+  }
 
-  canvas.addEventListener('mouseup', () => {
-    if (dragging && game.phase === 'aim') {
-      game.setAim(game.aiming.angle, Math.max(0.05, dragPower));
-      game.throwCurrent();
+  onPointerUp() {
+    if (this.chargeDrag && this.game.phase === 'aim') {
+      const charge = Math.max(MIN_CHARGE, this.chargeDrag.charge);
+      this.game.setAim(this.game.aiming.angle, charge);
+      this.game.throwCurrent();
     }
-    dragging = false;
-    game.setSweep(false);
-  });
+    this.chargeDrag = null;
+    this.game.setSweep(false);
+  }
 
-  canvas.addEventListener('mouseleave', () => {
-    dragging = false;
-    game.setSweep(false);
-  });
+  onPointerLeave() {
+    this.chargeDrag = null;
+    this.game.setSweep(false);
+  }
 
-  window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
-    const k = e.key;
-    if (k === 'Enter') {
-      if (game.phase === 'title') game.startMatch();
-      else if (game.phase === 'endSummary') game.nextEnd();
+  onKeyDown(event) {
+    if (event.repeat) return;
+    const key = event.key;
+    if (key === 'Enter') {
+      if (this.game.phase === 'title') this.game.startMatch();
+      else if (this.game.phase === 'endSummary') this.game.nextEnd();
       return;
     }
-    if (k === 'r' || k === 'R') {
-      game.resetMatch();
+    if (key === 'r' || key === 'R') {
+      this.game.resetMatch();
       return;
     }
-    if (k === 'm' || k === 'M') {
-      sound.toggleMute();
+    if (key === 'm' || key === 'M') {
+      this.sound.toggleMute();
       return;
     }
-    if (game.phase === 'aim') {
-      if (k === 'ArrowLeft') game.setAim(game.aiming.angle - 0.01, game.aiming.power);
-      if (k === 'ArrowRight') game.setAim(game.aiming.angle + 0.01, game.aiming.power);
-      if (k === 'ArrowUp') game.setAim(game.aiming.angle, game.aiming.power + 0.05);
-      if (k === 'ArrowDown') game.setAim(game.aiming.angle, game.aiming.power - 0.05);
-      if (k === 'q' || k === 'Q' || k === 'e' || k === 'E') game.toggleTurn();
-      if (k === ' ') {
-        e.preventDefault();
-        game.throwCurrent();
+    const aiming = this.game.aiming;
+    if (this.game.phase === 'aim') {
+      if (key === 'ArrowLeft') this.game.setAim(aiming.angle - ANGLE_STEP, aiming.power);
+      if (key === 'ArrowRight') this.game.setAim(aiming.angle + ANGLE_STEP, aiming.power);
+      if (key === 'ArrowUp') this.game.setAim(aiming.angle, aiming.power + POWER_STEP);
+      if (key === 'ArrowDown') this.game.setAim(aiming.angle, aiming.power - POWER_STEP);
+      if (key === 'q' || key === 'Q' || key === 'e' || key === 'E') this.game.toggleTurn();
+      if (key === ' ') {
+        event.preventDefault();
+        this.game.throwCurrent();
       }
-    } else if (game.phase === 'sliding' && k === ' ') {
-      e.preventDefault();
-      game.setSweep(true);
+    } else if (this.game.phase === 'sliding' && key === ' ') {
+      event.preventDefault();
+      this.game.setSweep(true);
     }
-  });
+  }
 
-  window.addEventListener('keyup', (e) => {
-    if (e.key === ' ') game.setSweep(false);
-  });
+  onKeyUp(event) {
+    if (event.key === ' ') this.game.setSweep(false);
+  }
+}
+
+// Keep the bootstrap's one-line hookup: build a controller for the canvas.
+export function attachInput(canvas, game, sound) {
+  return new InputController(canvas, game, sound);
 }
