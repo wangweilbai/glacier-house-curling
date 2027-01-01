@@ -3,21 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Glacier House Curling</title>
+<meta name="description" content="Glacier vs Aurora — a complete 8-end curling game that runs offline in your browser.">
+<title>Glacier vs Aurora — Glacier House Curling</title>
 <style>
   html, body {
-    margin: 0; padding: 0; background: #0a1824;
+    margin: 0; padding: 0; background: #0b1c2c;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  body { display: flex; justify-content: center; }
+  body { display: flex; justify-content: center; min-height: 100vh; }
   #game {
     display: block; width: min(100vw, 1000px); height: auto;
-    background: #10222f; cursor: crosshair;
+    background: #0e2836; cursor: crosshair;
     user-select: none; -webkit-user-select: none;
+    touch-action: none;
+    box-shadow: 0 0 48px rgba(0, 0, 0, 0.45);
   }
 </style>
 </head>
 <body>
+<noscript><p style="color:#fff;text-align:center">Glacier House Curling needs JavaScript to play.</p></noscript>
 <canvas id="game" width="1000" height="1080"></canvas>
 <script type="module" src="./src/main.js"></script>
 </body>

@@ -27,14 +27,14 @@ const game = new Game(sound);
 attachInput(canvas, game, sound);
 
 function placeSceneStones() {
-  const rng = mulberry32(seed * 31 + 5);
+  const rng = mulberry32(seed * 41 + 11);
   const spots = [
     // [team, x, y] — a believable mid-end position.
-    [0, 292, 138], [1, 322, 168], [0, 352, 205], [1, 262, 200],
-    [1, 300, 236], [0, 238, 258], [1, 372, 152], [0, 318, 96],
+    [0, 288, 132], [1, 326, 172], [0, 356, 208], [1, 258, 196],
+    [1, 296, 240], [0, 234, 254], [1, 376, 148], [0, 314, 92],
   ];
   for (const [team, x, y] of spots) {
-    const s = makeStone(team, x + (rng() - 0.5) * 10, y + (rng() - 0.5) * 10);
+    const s = makeStone(team, x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 12);
     game.stones.push(s);
   }
   game.stonesLeft = [3, 3];
@@ -52,21 +52,25 @@ function setupShotScene() {
   if (shot === 'play') {
     placeSceneStones();
     // A live stone mid-slide with a brush trail behind it.
-    const stone = makeStone(0, 292, 560);
+    const stone = makeStone(0, 288, 560);
     throwStone(stone, -0.02, 300, 1);
     stone.swept = true;
     for (let i = 0; i < 26; i++) {
-      stone.trail.push({ x: 292 + (i % 3) * 6 - 6, y: 580 + i * 15, a: 0.5 - i * 0.015 });
+      stone.trail.push({ x: 288 + (i % 3) * 6 - 6, y: 580 + i * 15, a: 0.5 - i * 0.015 });
     }
     game.currentStone = stone;
     game.phase = 'sliding';
-    game.log.push('Ember stone sliding — sweepers on it!');
+    game.log.push('Glacier stone sliding — sweepers on it!');
   }
   if (shot === 'end') {
     placeSceneStones();
     game.stonesLeft = [0, 0];
-    // Score the scene as if the end just finished.
+    // Score the scene as if the end just finished, then put the intended
+    // score back: tallyEnd adds the points to game.score, and the scene's
+    // scoreboard should show the SHOTS score, not score + points.
+    const sceneScore = [...game.score];
     game.finishEnd();
+    game.score = sceneScore;
   }
   return true;
 }
